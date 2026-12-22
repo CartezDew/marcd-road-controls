@@ -1,0 +1,43 @@
+name: Refresh national controls
+on:
+  schedule:
+    - cron: '23 9 * * 2'
+  workflow_dispatch:
+permissions:
+  contents: write
+concurrency: national-controls
+jobs:
+  refresh:
+    if: github.repository == 'CartezDew/marcd-road-controls' && github.event.repository.private == false
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: python3 -m pip install 'numpy>=2,<3' 'shapely>=2,<3' 'pyshp>=2.3,<3'
+      - name: Build and check all states
+        run: |
+          bash scripts/fetch-road-controls.sh "$RUNNER_TEMP"
+          python3 scripts/package.py
+      - name: Publish changed data and retain the next coverage baseline
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          tag=$(jq -r .version manifest.json)
+          digest=$(jq -r .sha256 manifest.json)
+          if [[ ! -f published.json || "$(jq -r .sha256 published.json)" != "$digest" ]]; then
+            gh release create "$tag" manifest.json Marcd/Resources/USControls.bin scripts/road-control-counts.csv \
+              --title "US road controls $(cat Marcd/Resources/road-control-date.txt)" \
+              --notes '© OpenStreetMap contributors, ODbL 1.0. See README for sources and format.' --latest
+            cp manifest.json published.json
+          fi
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git add published.json Marcd/Resources/road-control-date.txt scripts/road-control-counts.csv
+          if ! git diff --cached --quiet; then
+            git commit -m "Record national coverage for $tag"
+            git push
+          fi
