@@ -4,15 +4,16 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 root="$PWD"
 cd "${1:?Pass a staging directory}"
+agent='MarcdRoadControls/1.0 (+https://github.com/CartezDew/marcd-road-controls)'
 function source_timestamp() {
-    curl -fsS --max-time 30 'https://qlever.dev/api/osm-planet?cmd=stats' |
+    curl -fsSL -A "$agent" --retry 2 --max-time 30 'https://qlever.dev/api/osm-planet?cmd=stats' -o marcd-stats.json || return 1
         python3 -c 'import json, sys, datetime as dt
 stamp = json.load(sys.stdin)["name-index"].split("updates until ")[-1]
 observed = dt.datetime.strptime(stamp, "%Y-%m-%d %H:%M UTC").replace(tzinfo=dt.timezone.utc)
 age = dt.datetime.now(dt.timezone.utc) - observed
 if not dt.timedelta() <= age <= dt.timedelta(days=7):
     sys.exit("OSM source timestamp is stale or in the future. Keeping the existing index.")
-print(stamp)'
+print(stamp)' < marcd-stats.json
 }
 stamp=$(source_timestamp)
 previous=$(cat "$root/Marcd/Resources/road-control-date.txt")
@@ -45,7 +46,7 @@ for kind in stop traffic_signals; do
             FILTER(geof:latitude(?pos) >= 17 && geof:latitude(?pos) <= 72 &&
                 (geof:longitude(?pos) <= -65 || geof:longitude(?pos) > 170))
             $details }"
-        curl -fsSG --compressed --retry 2 --retry-delay 65 --max-time 600 \
+        curl -fsSLG -A "$agent" --compressed --retry 2 --retry-delay 65 --max-time 600 \
             -H 'Accept: text/tab-separated-values' --data-urlencode "query=$query" \
             https://qlever.dev/api/osm-planet -o "$file.partial"
         mv "$file.partial" "$file"
