@@ -1,0 +1,40 @@
+name: Refresh national cameras
+on:
+  schedule:
+    - cron: '43 9 * * 2'
+  workflow_dispatch:
+  push:
+    paths: ['.github/workflows/cameras.yml']
+    branches: [main]
+permissions:
+  contents: write
+concurrency: national-controls
+jobs:
+  cameras:
+    if: github.repository == 'CartezDew/marcd-road-controls' && github.event.repository.private == false
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Validate camera data and publish changes
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          python3 scripts/weekly-cameras.py
+          cat camera-changes.json >> "$GITHUB_STEP_SUMMARY"
+          if [[ -z "$(git status --porcelain -- cameras.json)" ]]; then exit 0; fi
+          tag="cameras-$(jq -r .version cameras.json)"
+          gh release create "$tag" cameras.json camera-changes.json Marcd/Resources/USCameras.bin \
+            --title "US cameras $tag" --latest=false \
+            --notes '© OpenStreetMap contributors, ODbL 1.0. See README for sources and format.'
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git add cameras.json
+          git commit -m "Record camera coverage for $tag"
+          git push
